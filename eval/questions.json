@@ -1,0 +1,127 @@
+[
+  {
+    "question": "why is my data outdated",
+    "expect": [
+      "databases/Caching.md",
+      "databases/Cache invalidation.md"
+    ]
+  },
+  {
+    "question": "make lookups faster in a big table",
+    "expect": [
+      "databases/Database indexes.md"
+    ]
+  },
+  {
+    "question": "change the table structure safely",
+    "expect": [
+      "databases/Migrations.md"
+    ]
+  },
+  {
+    "question": "avoid storing duplicate information",
+    "expect": [
+      "databases/Normalization.md"
+    ]
+  },
+  {
+    "question": "login and identity",
+    "expect": [
+      "design/Authentication.md"
+    ]
+  },
+  {
+    "question": "permissions for users",
+    "expect": [
+      "design/Authorization.md",
+      "practice/Least privilege.md"
+    ]
+  },
+  {
+    "question": "stop clients from spamming our service",
+    "expect": [
+      "design/Rate limiting.md"
+    ]
+  },
+  {
+    "question": "background jobs",
+    "expect": [
+      "design/Queues.md"
+    ]
+  },
+  {
+    "question": "load long results page by page",
+    "expect": [
+      "design/Pagination.md"
+    ]
+  },
+  {
+    "question": "find the bottleneck in slow code",
+    "expect": [
+      "operations/Profiling.md",
+      "practice/Performance.md"
+    ]
+  },
+  {
+    "question": "server outage, what now",
+    "expect": [
+      "operations/Incidents.md"
+    ]
+  },
+  {
+    "question": "getting woken up at night by pager",
+    "expect": [
+      "operations/On-call.md",
+      "operations/Alerting.md"
+    ]
+  },
+  {
+    "question": "disaster recovery",
+    "expect": [
+      "practice/Backups.md"
+    ]
+  },
+  {
+    "question": "tests that randomly break",
+    "expect": [
+      "testing/Flaky tests.md"
+    ]
+  },
+  {
+    "question": "containers",
+    "expect": [
+      "tools/Docker.md"
+    ]
+  },
+  {
+    "question": "version control",
+    "expect": [
+      "tools/Git.md",
+      "tools/Branches.md"
+    ]
+  },
+  {
+    "question": "where do I put passwords",
+    "expect": [
+      "tools/Secrets.md"
+    ]
+  },
+  {
+    "question": "what does a trace show across services",
+    "expect": [
+      "operations/Tracing.md"
+    ]
+  },
+  {
+    "question": "how closely code in a module belongs together",
+    "expect": [
+      "design/Cohesion.md"
+    ]
+  },
+  {
+    "question": "what is a feature flag",
+    "expect": [
+      "tools/Feature flags.md"
+    ]
+  }
+]

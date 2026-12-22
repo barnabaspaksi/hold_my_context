@@ -1,0 +1,20 @@
+[project]
+name = "hold-my-context"
+version = "0.1.0"
+description = "Tags notes with a cheap LLM so keyword search finds them without embeddings"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = []
+
+[project.scripts]
+hold-my-context = "hold_my_context.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["hold_my_context"]
+
+[tool.ruff]
+line-length = 110

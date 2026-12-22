@@ -1,0 +1,25 @@
+# hold_my_context
+
+Document context and search for [hold-my-horses](https://github.com/barnabaspaksi/hold-my-horses).
+
+First step: **tagging**. A cheap model gives each note 3-5 tags, a one-line summary and a few synonyms.
+They go into `index.json`; the notes are never edited. Keyword search then also finds notes that use
+different words than the question. No embeddings, no vector database, no dependencies beyond Python 3.13.
+
+```bash
+cp .env.example .env      # then set DEEPSEEK_API_KEY
+NOTES=../hold-my-horses/src/coach/demo/vault
+python3 -m hold_my_context tag "$NOTES"                                # sends the notes to DeepSeek
+python3 -m hold_my_context search "why is my data outdated" "$NOTES"   # local
+python3 -m hold_my_context eval "$NOTES"                               # local: with vs. without tags
+python3 -m unittest discover tests                                     # offline
+```
+
+- Only new and changed notes are sent again. Ten notes go into one request.
+- Tags already in use are shown to the model, so it reuses them instead of inventing near-duplicates.
+- Common key formats are masked before sending, but do not rely on that: everything else in the
+  folder's `.md` files goes to the provider. `index.json` is gitignored because it describes the notes.
+- `eval/questions.json` was written before any tags existed. The questions are for the demo vault, and
+  most deliberately avoid the note's own wording, so plain search looks worse here than in normal use.
+
+Not built yet: compacting context, and letting the model pick notes from the summaries.
