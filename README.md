@@ -11,10 +11,13 @@ cp .env.example .env      # then set DEEPSEEK_API_KEY
 NOTES=../hold-my-horses/src/coach/demo/vault
 python3 -m hold_my_context tag "$NOTES"                                # sends the notes to DeepSeek
 python3 -m hold_my_context search "why is my data outdated" "$NOTES"   # local
+python3 -m hold_my_context tags                                        # local: all tags
+python3 -m hold_my_context tags caching                                # local: notes with this tag
 python3 -m hold_my_context eval "$NOTES"                               # local: with vs. without tags
 python3 -m unittest discover tests                                     # offline
 ```
 
+- `index.json` works both ways: `notes` maps each file to its tags, `tags` maps each tag to its files.
 - Only new and changed notes are sent again. Ten notes go into one request.
 - Tags already in use are shown to the model, so it reuses them instead of inventing near-duplicates.
 - Common key formats are masked before sending, but do not rely on that: everything else in the

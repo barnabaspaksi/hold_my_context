@@ -93,6 +93,16 @@ class EndToEnd(unittest.TestCase):
         self.assertNotIn("a.md", sent)
         self.assertNotIn("c.md", self.entries())
 
+    def test_tags_list_their_notes(self):
+        self.run_cli("tag", str(self.notes))
+        saved = json.loads(self.index.read_text())["tags"]
+        self.assertEqual(saved, {"fake-tag": sorted(self.entries())})
+        (self.notes / "c.md").unlink()
+        self.run_cli("tag", str(self.notes))
+        self.assertNotIn("c.md", json.loads(self.index.read_text())["tags"]["fake-tag"])
+        self.assertIn("11  fake-tag", self.run_cli("tags")[1])
+        self.assertIn("a.md", self.run_cli("tags", "Fake Tag")[1])
+
     def test_note_missing_from_reply_is_retried(self):
         FakeDeepSeek.drop_once = {"d.md"}
         self.assertEqual(self.run_cli("tag", str(self.notes))[0], 0)

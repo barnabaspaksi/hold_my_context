@@ -9,7 +9,7 @@ from hold_my_context.evaluate import compare
 from hold_my_context.llm import DeepSeek, LLMError
 from hold_my_context.notes import read_notes
 from hold_my_context.search import search
-from hold_my_context.tagger import load_index, save_index, tag_counts, tag_notes
+from hold_my_context.tagger import clean_tag, files_by_tag, load_index, save_index, tag_counts, tag_notes
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -21,13 +21,24 @@ def main(argv: list[str] | None = None) -> int:
     find.add_argument("question")
     check = commands.add_parser("eval", help="compare search with and without tags (local)")
     check.add_argument("--questions", type=Path, default=Path("eval/questions.json"))
+    show = commands.add_parser("tags", help="list all tags, or the notes that have one tag (local)")
+    show.add_argument("name", nargs="?")
     for command in (tag, find, check):
         command.add_argument("folder", type=Path)
     args = parser.parse_args(argv)
 
     try:
-        notes = read_notes(args.folder.expanduser())
         index = load_index(args.index)
+        if args.command == "tags":
+            files = files_by_tag(index)
+            if args.name:
+                found = files.get(clean_tag(args.name), [])
+                print("\n".join(found) or f"no notes tagged {args.name}")
+            else:
+                for name, paths in sorted(files.items(), key=lambda item: (-len(item[1]), item[0])):
+                    print(f"{len(paths):>3}  {name}")
+            return 0
+        notes = read_notes(args.folder.expanduser())
         if args.command == "tag":
             llm = DeepSeek()
             failed = tag_notes(notes, index, llm, lambda i: save_index(args.index, i))

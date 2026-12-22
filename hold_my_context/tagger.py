@@ -32,7 +32,18 @@ def load_index(path: Path) -> dict:
     return {"notes": {}}
 
 
+def files_by_tag(index: dict) -> dict[str, list[str]]:
+    """The index the other way round: each tag with the notes that carry it."""
+    files: dict[str, list[str]] = {}
+    for path, entry in sorted(index["notes"].items()):
+        for tag in entry["tags"]:
+            files.setdefault(tag, []).append(path)
+    return files
+
+
 def save_index(path: Path, index: dict) -> None:
+    """Write both directions. ``tags`` is always rebuilt from ``notes``, so they cannot disagree."""
+    index = index | {"tags": files_by_tag(index)}
     temp = path.with_name(path.name + ".tmp")
     temp.write_text(json.dumps(index, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
     temp.replace(path)
