@@ -13,7 +13,7 @@ from unittest import mock
 
 from hold_my_context.cli import main
 from hold_my_context.notes import Note, read_notes
-from hold_my_context.search import search
+from hold_my_context.search import search, tfidf
 
 
 class FakeDeepSeek(BaseHTTPRequestHandler):
@@ -132,6 +132,13 @@ class Units(unittest.TestCase):
             (folder / ".trash" / "old.md").write_text("old")
             (folder / "new.md").write_text("new")
             self.assertEqual([n.path for n in read_notes(folder)], ["new.md"])
+
+    def test_tfidf_ignores_words_every_note_has(self):
+        notes = [Note("a.md", "software cache"), Note("b.md", "software software queue")]
+        self.assertEqual(tfidf(notes, "software"), [])
+        self.assertEqual([h.path for h in tfidf(notes, "software cache")], ["a.md"])
+        index = {"notes": {"b.md": {"tags": ["jobs"], "summary": "", "synonyms": []}}}
+        self.assertEqual([h.path for h in tfidf(notes, "jobs", index)], ["b.md"])
 
     def test_no_match_gives_nothing(self):
         self.assertEqual(search([Note("a.md", "cache")], "holiday"), [])

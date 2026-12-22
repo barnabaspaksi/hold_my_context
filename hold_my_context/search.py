@@ -5,7 +5,9 @@ per distinct word), so "without tags" is close to what the coach does today. The
 scored the same way and added on top. Nothing is sent to a model.
 """
 
+import math
 import re
+from collections import Counter
 from dataclasses import dataclass
 
 from hold_my_context.notes import Note
@@ -22,7 +24,7 @@ STOP = set(
 @dataclass(frozen=True)
 class Hit:
     path: str
-    score: int
+    score: float
 
 
 def words(text: str) -> list[str]:
@@ -33,6 +35,29 @@ def score(terms: set[str], found: list[str]) -> int:
     return sum(found.count(t) for t in terms) + 2 * len(terms & set(found))
 
 
+def index_text(index: dict | None, path: str) -> str:
+    entry = (index or {"notes": {}})["notes"].get(path)
+    return " ".join([*entry["tags"], entry["summary"], *entry["synonyms"]]) if entry else ""
+
+
+def tfidf(notes: list[Note], question: str, index: dict | None = None, limit: int = 100) -> list[Hit]:
+    """Pre-screen without a model: rare words count more, words found in every note count nothing.
+
+    So a tag that is too broad (every note is "software") does no harm, it just stops mattering.
+    """
+    terms = set(words(question)) - STOP
+    counts = {n.path: Counter(words(n.text + "\n" + index_text(index, n.path))) for n in notes}
+    spread = Counter(word for count in counts.values() for word in count)
+    hits = []
+    for path, count in counts.items():
+        weights = {w: (1 + math.log(n)) * math.log(len(notes) / spread[w]) for w, n in count.items()}
+        total = sum(weights.get(t, 0) * math.log(len(notes) / spread[t]) for t in terms if t in count)
+        if total:
+            hits.append(Hit(path, round(total / math.hypot(*weights.values()), 3)))
+    hits.sort(key=lambda h: (-h.score, h.path))
+    return hits[:limit]
+
+
 def search(notes: list[Note], question: str, index: dict | None = None, limit: int = 5) -> list[Hit]:
     terms = set(words(question)) - STOP
     hits = []
@@ -40,10 +65,7 @@ def search(notes: list[Note], question: str, index: dict | None = None, limit: i
         lines = note.text.splitlines()
         chunks = ["\n".join(lines[i : i + CHUNK_LINES]) for i in range(0, len(lines), CHUNK_LINES)]
         total = max((score(terms, words(chunk)) for chunk in chunks), default=0)
-        entry = (index or {"notes": {}})["notes"].get(note.path)
-        if entry:
-            extra = " ".join([*entry["tags"], entry["summary"], *entry["synonyms"]])
-            total += score(terms, words(extra))
+        total += score(terms, words(index_text(index, note.path)))
         if total:
             hits.append(Hit(note.path, total))
     hits.sort(key=lambda h: (-h.score, h.path))

@@ -8,7 +8,7 @@ from pathlib import Path
 from hold_my_context.evaluate import compare
 from hold_my_context.llm import DeepSeek, LLMError
 from hold_my_context.notes import read_notes
-from hold_my_context.search import search
+from hold_my_context.search import search, tfidf
 from hold_my_context.tagger import clean_tag, files_by_tag, load_index, save_index, tag_counts, tag_notes
 
 
@@ -19,6 +19,8 @@ def main(argv: list[str] | None = None) -> int:
     tag = commands.add_parser("tag", help="tag new and changed notes (sends them to DeepSeek)")
     find = commands.add_parser("search", help="search the notes (local)")
     find.add_argument("question")
+    find.add_argument("--tfidf", action="store_true", help="rank with tf-idf: rare words count more")
+    find.add_argument("--limit", type=int, default=5)
     check = commands.add_parser("eval", help="compare search with and without tags (local)")
     check.add_argument("--questions", type=Path, default=Path("eval/questions.json"))
     show = commands.add_parser("tags", help="list all tags, or the notes that have one tag (local)")
@@ -53,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
         if not index["notes"]:
             print("No tags yet, run `tag` first. Using plain keyword search.", file=sys.stderr)
         if args.command == "search":
-            for hit in search(notes, args.question, index):
+            for hit in (tfidf if args.tfidf else search)(notes, args.question, index, args.limit):
                 summary = index["notes"].get(hit.path, {}).get("summary", "")
                 print(f"{hit.score:>3}  {hit.path}  {summary}")
         else:
