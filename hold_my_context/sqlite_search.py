@@ -4,6 +4,13 @@ The database stores note text, so it lives in ``.hold_my_context/`` next to ``in
 gitignored. Each notes folder gets its own file, named from the folder's resolved path, so two
 folders never share hits. Delete that directory to rebuild. Notes themselves are never written.
 
+``search --sqlite`` walks the folder and stats each candidate note. Unchanged files are not read.
+A file is re-read when size, mtime, ctime or inode changes, which catches same-size edits, replaced
+files, and timestamp restores that still update ctime. ``--full`` re-reads every note. Remaining
+blind spot: an in-place rewrite that keeps the same size, mtime, ctime and inode. On Unix, ctime
+cannot be restored without special privileges. On Windows, ``st_ctime`` is creation time, so a
+same-size in-place edit with a restored mtime can be missed unless ``--full`` is used.
+
 Question text is split into words and each word is quoted, so quotes, hyphens, AND, NEAR and other
 FTS5 syntax cannot change the query. Words are joined with OR: a natural question does not need
 every word to match. Ranking is BM25.
@@ -24,10 +31,10 @@ import re
 import sqlite3
 from pathlib import Path
 
-from hold_my_context.notes import Note
+from hold_my_context.notes import Note, note_files, read_note
 from hold_my_context.search import Hit
 
-SCHEMA = "1"
+SCHEMA = "2"
 TOKEN = re.compile(r"[^\W_]+")
 # Function words only. Two-letter acronyms such as HR and AI are not in this list.
 STOP = set(
@@ -45,7 +52,7 @@ WEIGHTS = (0.0, 1.0, 3.0, 2.0, 2.5)  # path (unindexed), body, tags, summary, sy
 
 
 def sqlite_search(
-    notes: list[Note],
+    notes: list[Note] | None,
     question: str,
     index: dict | None = None,
     limit: int = 5,
@@ -53,16 +60,21 @@ def sqlite_search(
     folder: Path | None = None,
     home: Path | None = None,
     db: Path | None = None,
+    full: bool = False,
 ) -> list[Hit]:
-    """Rank notes with FTS5 BM25. ``folder`` selects the database; ``db`` overrides the path."""
+    """Rank notes with FTS5 BM25. With ``folder``, only changed files are read."""
     path = db if db is not None else db_path(folder, home)
     match = match_query(question)
-    if not match or limit <= 0:
-        sync(path, notes, index, folder)
-        return []
     con = open_db(path, folder)
     try:
-        sync_db(con, notes, index)
+        if folder is not None:
+            sync_folder(con, folder, index, full=full)
+        elif notes is not None:
+            sync_db(con, notes, index)
+        else:
+            raise ValueError("sqlite search needs the notes folder or a list of notes")
+        if not match or limit <= 0:
+            return []
         rows = con.execute(
             "SELECT path, bm25(notes, ?, ?, ?, ?, ?) AS rank FROM notes "
             "WHERE notes MATCH ? ORDER BY rank, path LIMIT ?",
@@ -105,6 +117,11 @@ def meta_digest(tags: str, summary: str, synonyms: str) -> str:
     return hashlib.sha256(f"{tags}\n{summary}\n{synonyms}".encode()).hexdigest()[:16]
 
 
+def stamp(path: Path) -> tuple[int, int, int, int]:
+    info = path.stat()
+    return info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino
+
+
 def open_db(path: Path, folder: Path | None) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -134,7 +151,11 @@ def prepare(path: Path, folder: Path | None) -> sqlite3.Connection:
         con.executescript(
             "DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS files; DELETE FROM meta;"
         )
-        con.execute("CREATE TABLE files (path TEXT PRIMARY KEY, digest TEXT NOT NULL, meta TEXT NOT NULL)")
+        con.execute(
+            "CREATE TABLE files ("
+            "path TEXT PRIMARY KEY, digest TEXT NOT NULL, meta TEXT NOT NULL, "
+            "size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, ctime_ns INTEGER NOT NULL, ino INTEGER NOT NULL)"
+        )
         con.execute(
             "CREATE VIRTUAL TABLE notes USING fts5("
             "path UNINDEXED, body, tags, summary, synonyms, "
@@ -145,18 +166,91 @@ def prepare(path: Path, folder: Path | None) -> sqlite3.Connection:
     return con
 
 
-def sync(path: Path, notes: list[Note], index: dict | None, folder: Path | None) -> None:
-    con = open_db(path, folder)
-    try:
-        sync_db(con, notes, index)
-    finally:
-        con.close()
+def sync_folder(
+    con: sqlite3.Connection, folder: Path, index: dict | None, full: bool = False
+) -> None:
+    """Refresh the index from disk, reading a note only when it is new or looks changed."""
+    folder = folder.expanduser()
+    existing = {
+        row[0]: row[1:]
+        for row in con.execute("SELECT path, digest, meta, size, mtime_ns, ctime_ns, ino FROM files")
+    }
+    seen = set()
+    for path in note_files(folder):
+        rel = path.relative_to(folder).as_posix()
+        seen.add(rel)
+        tags, summary, synonyms = fields(index, rel)
+        meta = meta_digest(tags, summary, synonyms)
+        current = stamp(path)
+        previous = existing.get(rel)
+        unchanged_file = previous is not None and tuple(previous[2:]) == current
+        if not full and unchanged_file and previous[1] == meta:
+            continue
+        if not full and unchanged_file:
+            body = body_of(con, rel)
+            write_row(con, rel, previous[0], meta, current, body, tags, summary, synonyms, replace=True)
+            continue
+        note = read_note(folder, path)
+        digest = note.digest if note else ""
+        body = note.text if note else None
+        if not full and previous is not None and previous[0] == digest and previous[1] == meta:
+            write_stamp(con, rel, current)
+            continue
+        write_row(
+            con, rel, digest, meta, current, body, tags, summary, synonyms, replace=previous is not None
+        )
+    for rel in existing.keys() - seen:
+        drop_row(con, rel)
+    con.commit()
+
+
+def body_of(con: sqlite3.Connection, path: str) -> str | None:
+    row = con.execute("SELECT body FROM notes WHERE path = ?", (path,)).fetchone()
+    return row[0] if row else None
+
+
+def write_stamp(con: sqlite3.Connection, path: str, current: tuple[int, int, int, int]) -> None:
+    con.execute(
+        "UPDATE files SET size = ?, mtime_ns = ?, ctime_ns = ?, ino = ? WHERE path = ?",
+        (*current, path),
+    )
+
+
+def drop_row(con: sqlite3.Connection, path: str) -> None:
+    con.execute("DELETE FROM notes WHERE path = ?", (path,))
+    con.execute("DELETE FROM files WHERE path = ?", (path,))
+
+
+def write_row(
+    con: sqlite3.Connection,
+    path: str,
+    digest: str,
+    meta: str,
+    current: tuple[int, int, int, int],
+    body: str | None,
+    tags: str,
+    summary: str,
+    synonyms: str,
+    replace: bool = True,
+) -> None:
+    if replace:
+        drop_row(con, path)
+    con.execute(
+        "INSERT INTO files(path, digest, meta, size, mtime_ns, ctime_ns, ino) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (path, digest, meta, *current),
+    )
+    if body is not None:
+        con.execute(
+            "INSERT INTO notes(path, body, tags, summary, synonyms) VALUES (?, ?, ?, ?, ?)",
+            (path, body, tags, summary, synonyms),
+        )
 
 
 def sync_db(con: sqlite3.Connection, notes: list[Note], index: dict | None) -> None:
     """Insert new notes, refresh changed text or tags, drop deleted paths. Does not touch the folder."""
     existing = {row[0]: (row[1], row[2]) for row in con.execute("SELECT path, digest, meta FROM files")}
     seen = set()
+    zero = (0, 0, 0, 0)
     for note in notes:
         seen.add(note.path)
         tags, summary, synonyms = fields(index, note.path)
@@ -164,18 +258,9 @@ def sync_db(con: sqlite3.Connection, notes: list[Note], index: dict | None) -> N
         previous = existing.get(note.path)
         if previous == (note.digest, meta):
             continue
-        if previous:
-            con.execute("DELETE FROM notes WHERE path = ?", (note.path,))
-            con.execute("DELETE FROM files WHERE path = ?", (note.path,))
-        con.execute(
-            "INSERT INTO files(path, digest, meta) VALUES (?, ?, ?)",
-            (note.path, note.digest, meta),
-        )
-        con.execute(
-            "INSERT INTO notes(path, body, tags, summary, synonyms) VALUES (?, ?, ?, ?, ?)",
-            (note.path, note.text, tags, summary, synonyms),
+        write_row(
+            con, note.path, note.digest, meta, zero, note.text, tags, summary, synonyms, replace=previous is not None
         )
     for path in existing.keys() - seen:
-        con.execute("DELETE FROM notes WHERE path = ?", (path,))
-        con.execute("DELETE FROM files WHERE path = ?", (path,))
+        drop_row(con, path)
     con.commit()

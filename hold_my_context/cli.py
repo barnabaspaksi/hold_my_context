@@ -23,6 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     rank = find.add_mutually_exclusive_group()
     rank.add_argument("--tfidf", action="store_true", help="rank with tf-idf: rare words count more")
     rank.add_argument("--sqlite", action="store_true", help="rank with SQLite FTS5 and BM25")
+    find.add_argument("--full", action="store_true", help="with --sqlite, re-read every note")
     find.add_argument("--limit", type=int, default=5)
     check = commands.add_parser("eval", help="compare search with and without tags (local)")
     check.add_argument("--questions", type=Path, default=Path("eval/questions.json"))
@@ -43,7 +44,13 @@ def main(argv: list[str] | None = None) -> int:
                 for name, paths in sorted(files.items(), key=lambda item: (-len(item[1]), item[0])):
                     print(f"{len(paths):>3}  {name}")
             return 0
-        notes = read_notes(args.folder.expanduser())
+        folder = args.folder.expanduser()
+        if args.command == "search" and args.sqlite:
+            if not folder.is_dir():
+                raise ValueError(f"not a folder: {folder}")
+            notes = []
+        else:
+            notes = read_notes(folder)
         if args.command == "tag":
             llm = DeepSeek()
             failed = tag_notes(notes, index, llm, lambda i: save_index(args.index, i))
@@ -58,10 +65,17 @@ def main(argv: list[str] | None = None) -> int:
         if not index["notes"]:
             print("No tags yet, run `tag` first. Searching note text only.", file=sys.stderr)
         if args.command == "search":
-            folder = args.folder.expanduser()
+            if args.full and not args.sqlite:
+                raise ValueError("--full only applies to --sqlite")
             if args.sqlite:
                 hits = sqlite_search(
-                    notes, args.question, index, args.limit, folder=folder, home=args.index.expanduser().parent
+                    None,
+                    args.question,
+                    index,
+                    args.limit,
+                    folder=folder,
+                    home=args.index.expanduser().parent,
+                    full=args.full,
                 )
             else:
                 hits = (tfidf if args.tfidf else search)(notes, args.question, index, args.limit)

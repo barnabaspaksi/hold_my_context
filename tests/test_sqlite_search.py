@@ -2,9 +2,11 @@
 
 import contextlib
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from hold_my_context.cli import main
 from hold_my_context.notes import Note, read_notes
@@ -158,6 +160,82 @@ class SqliteSearch(unittest.TestCase):
         self.assertIn("a.md", buf.getvalue())
         self.assertNotIn("b.md", buf.getvalue())
         self.assertTrue(any((self.root / ".hold_my_context").glob("*.sqlite")))
+
+    def counted_reads(self):
+        reads = []
+        real = Path.read_text
+
+        def wrapped(path, *args, **kwargs):
+            reads.append(path)
+            return real(path, *args, **kwargs)
+
+        return reads, patch.object(Path, "read_text", wrapped)
+
+    def test_unchanged_notes_are_not_read_again(self):
+        write_notes(self.folder, {"a.md": "cache value", "b.md": "queue value", "empty.md": "  \n"})
+        (self.folder / ".trash").mkdir()
+        (self.folder / ".trash" / "old.md").write_text("hidden cache", encoding="utf-8")
+        reads, patched = self.counted_reads()
+        with patched:
+            self.assertEqual([h.path for h in self.search(None, "cache")], ["a.md"])
+            first = [p.name for p in reads if p.suffix == ".md"]
+            reads.clear()
+            self.assertEqual([h.path for h in self.search(None, "cache")], ["a.md"])
+            second = [p.name for p in reads if p.suffix == ".md"]
+        self.assertEqual(sorted(first), ["a.md", "b.md", "empty.md"])
+        self.assertEqual(second, [])
+        self.assertEqual(self.search(None, "hidden"), [])
+
+    def test_same_size_edit_with_restored_mtime_is_detected(self):
+        write_notes(self.folder, {"a.md": "cache-aaa", "b.md": "other text"})
+        self.search(None, "cache")
+        path = self.folder / "a.md"
+        before = path.stat()
+        path.write_text("queue-aaa", encoding="utf-8")
+        os.utime(path, ns=(before.st_mtime_ns, before.st_mtime_ns))
+        self.assertEqual(path.stat().st_size, before.st_size)
+        self.assertEqual(path.stat().st_mtime_ns, before.st_mtime_ns)
+        self.assertEqual(self.search(None, "cache"), [])
+        self.assertEqual([h.path for h in self.search(None, "queue")], ["a.md"])
+
+    def test_replaced_file_with_preserved_mtime_is_detected(self):
+        write_notes(self.folder, {"a.md": "cache-aaa"})
+        self.search(None, "cache")
+        path = self.folder / "a.md"
+        before = path.stat()
+        replacement = self.root / "replacement.md"
+        replacement.write_text("queue-aaa", encoding="utf-8")
+        os.utime(replacement, ns=(before.st_mtime_ns, before.st_mtime_ns))
+        replacement.replace(path)
+        self.assertEqual(self.search(None, "cache"), [])
+        self.assertEqual([h.path for h in self.search(None, "queue")], ["a.md"])
+
+    def test_full_check_rereads_every_note(self):
+        write_notes(self.folder, {"a.md": "cache value", "b.md": "queue value"})
+        self.search(None, "cache")
+        reads, patched = self.counted_reads()
+        with patched:
+            sqlite_search(None, "cache", folder=self.folder, db=self.db, full=True)
+        self.assertEqual(sorted(p.name for p in reads if p.suffix == ".md"), ["a.md", "b.md"])
+
+    def test_tag_change_does_not_reread_unchanged_note(self):
+        write_notes(self.folder, {"a.md": "plain body text"})
+        index = {"notes": {"a.md": {"tags": ["old"], "summary": "Old.", "synonyms": ["former"]}}}
+        self.assertEqual([h.path for h in self.search(None, "former", index)], ["a.md"])
+        index = {"notes": {"a.md": {"tags": ["new"], "summary": "New.", "synonyms": ["later"]}}}
+        reads, patched = self.counted_reads()
+        with patched:
+            self.assertEqual(self.search(None, "former", index), [])
+            self.assertEqual([h.path for h in self.search(None, "later", index)], ["a.md"])
+        self.assertEqual([p.name for p in reads if p.suffix == ".md"], [])
+
+    def test_cli_full_flag_requires_sqlite(self):
+        write_notes(self.folder, {"a.md": "cache value"})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            code = main(["--index", str(self.root / "index.json"), "search", "--full", "cache", str(self.folder)])
+        self.assertEqual(code, 1)
+        self.assertIn("--full only applies to --sqlite", buf.getvalue())
 
 
 if __name__ == "__main__":
