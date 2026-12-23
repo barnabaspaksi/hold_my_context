@@ -26,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--questions", type=Path, default=Path("eval/questions.json"))
     show = commands.add_parser("tags", help="list all tags, or the notes that have one tag (local)")
     show.add_argument("name", nargs="?")
-    stats = commands.add_parser("stats", help="show word statistics and tag steering (local)")
+    stats = commands.add_parser("stats", help="show closest notes for tagging (local)")
     stats.add_argument("folder", type=Path)
     stats.add_argument("note", nargs="?")
     for command in (tag, find, check):

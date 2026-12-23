@@ -1,4 +1,4 @@
-"""Offline tests for word rules, corpus statistics and tagging steer."""
+"""Offline tests for word rules, neighbour ranking and the tagging prompt."""
 
 import contextlib
 import io
@@ -18,173 +18,16 @@ from hold_my_context.search import search, words
 from tests.test_all import FakeDeepSeek
 
 
-SOFTWARE = [
-    "Software systems use cache and stale data so that code on the server stays reliable. "
-    "The ttl and invalidate matter when the service handles requests.",
-    "Software systems use index and lookup so that code on the server stays reliable. "
-    "The btree and scan matter when the service handles requests.",
-    "Software systems use queue and worker so that code on the server stays reliable. "
-    "The retry and job matter when the service handles requests.",
-    "Software systems use thread and lock so that code on the server stays reliable. "
-    "The race and mutex matter when the service handles requests.",
-    "Software systems use token and login so that code on the server stays reliable. "
-    "The session and identity matter when the service handles requests.",
-    "Software systems use docker and image so that code on the server stays reliable. "
-    "The container and layer matter when the service handles requests.",
+CACHE = [
+    Note("cache.md", "# Caching\nA cache returns a saved answer. The hard part is knowing when it is stale."),
+    Note("ttl.md", "# Cache expiry\nA cache entry needs a ttl so a stale answer is not served for long."),
+    Note("invalidate.md", "# Cache invalidation\nInvalidate a cache entry when the source data changes."),
 ]
-
-SCATTERED = [
-    "Sourdough bread needs a lively starter, flour, water, salt, and a long cold ferment.",
-    "The train to Lisbon leaves at dawn and the tickets are cheaper on Tuesday.",
-    "Tomato seedlings want warm soil, morning sun, and even watering after transplant.",
-    "A minor seventh chord uses the root, minor third, fifth, and minor seventh.",
-    "The hiking trail climbs through pine forest to a lake with granite shores.",
-    "Invoice the client after delivery and record the payment in the ledger.",
+OTHER = [
+    Note("bread.md", "# Sourdough\nSourdough bread needs a lively starter, flour, water, salt and a cold ferment."),
+    Note("train.md", "# Lisbon train\nThe train to Lisbon leaves at dawn and the tickets are cheaper on Tuesday."),
+    Note("garden.md", "# Tomato seedlings\nTomato seedlings want warm soil, morning sun and even watering."),
 ]
-
-# Longer notes that share field words without an identical template sentence.
-FIELD = [
-    "The server handles each request and writes a log line when the call finishes. "
-    "Keep the public API small so clients do not depend on internal data structures. "
-    "A timeout stops the call when a dependency is too slow to answer.",
-    "Store configuration outside the code so the same build can run in two environments. "
-    "Review the change in a pull request before it lands on the main branch. "
-    "Measure latency at the edge, not only inside one function.",
-    "Validate input at the boundary and reject a request that cannot be trusted. "
-    "A failing test should name the behaviour that broke, not the line number. "
-    "Cache the expensive read, and expire the entry when the source data changes.",
-    "Use a queue when the work can finish after the response has already been sent. "
-    "An index helps a lookup, but every write must update that index too. "
-    "Limit retries so a brief outage does not turn into a flood of extra requests.",
-    "The process keeps request state in memory until the response is written. "
-    "Split a large module when unrelated changes keep touching the same file. "
-    "Record an error with enough context to debug it after the request is gone.",
-    "Prefer a simple schema until the query pattern is actually known. "
-    "Authenticate the caller before any handler reads private data. "
-    "Ship a small change, watch the metrics, then continue.",
-]
-
-
-def notes_from(texts: list[str], prefix: str = "n") -> list[Note]:
-    return [Note(f"{prefix}{i}.md", text) for i, text in enumerate(texts)]
-
-
-def field_notes() -> list[Note]:
-    notes = []
-    for i in range(24):
-        text = f"{FIELD[i % 6]} {FIELD[(i + 1) % 6]} Extra detail item{i}."
-        notes.append(Note(f"f{i}.md", text))
-    return notes
-
-
-SOFT_SUB = [
-    "Cache the saved answer and expire it when the source becomes stale.",
-    "An index speeds lookups on a large table at the cost of extra writes.",
-    "Put background jobs on a queue so the caller can finish quickly.",
-    "A lock protects shared memory when two threads write the same data.",
-    "Check the login token on each request before reading private rows.",
-    "Package the app in a container so the same image runs on any host.",
-    "A unit test should fail when the function behaviour breaks.",
-    "A trace shows one request as it crosses several services.",
-    "Keep unfinished work on a branch until review is done.",
-    "Objects live on the heap after the function that created them returns.",
-    "A timeout stops waiting when another service is stuck.",
-    "Apply each schema migration once and record that it ran.",
-    "Version a breaking API change and document the error.",
-    "Structured logs are easier to search than a prose line.",
-    "Read configuration at startup and fail if a key is missing.",
-    "Split a module when unrelated changes keep touching the same file.",
-    "Return a cursor so long results can be read page by page.",
-    "Rate limiting stops one client from flooding the service.",
-    "A backup is useful only after restore has been tried.",
-    "Give each process only the rights it needs.",
-    "A feature flag lets a change ship dark and turn on later.",
-    "Profile the hot path before rewriting slow code.",
-    "An idempotent handler can run twice without a double effect.",
-    "A readiness check tells the balancer when to send traffic.",
-    "Size the connection pool for the database, not the thread count.",
-    "Blue green deploy keeps the old version ready to take traffic.",
-    "A circuit breaker stops calling a dependency that keeps failing.",
-    "Hash static file names so caches can keep them for a long time.",
-    "Bound the queue so a slow consumer cannot exhaust memory.",
-    "Review small diffs and ask what happens on failure.",
-    "A major version tells clients that the change is incompatible.",
-    "Alert on user pain and keep the runbook next to the alert.",
-]
-FIELD_LINES = [
-    "The server handles the request and records an error if the client sends bad data.",
-    "Keep the change small so the service stays easy to test.",
-    "A slow dependency should not block the whole request.",
-    "Write enough context to debug the failure later.",
-]
-SCATTER_NOTES = [
-    "Amber violin resin bow horsehair concert hall. Rosin the bow before the recital.",
-    "Basalt cliff tidepool anemone gull lighthouse. Count the nests at dusk.",
-    "Cedar canoe paddle river portage birch. Repair the hull with pitch.",
-    "Damask curtain loom shuttle indigo dye vat. Wind the warp tightly.",
-    "Ember forge anvil tongs bellows horseshoe. Quench the iron in brine.",
-    "Fennel pollen hive smoker honeycomb beeswax. Wear the veil near the frames.",
-    "Garnet necklace clasp jeweller loupe. Polish the setting with rouge.",
-    "Hazel dormouse hedgerow acorn hibernate burrow. Leave the nest undisturbed.",
-    "Ivory piano key felt hammer damper pedalboard. Regulate the action yearly.",
-    "Jasper canyon hoodoo sandstone rim overlook. Stay behind the rail.",
-    "Kelp otter urchin reef diver snorkel. Watch the surge near the rocks.",
-    "Lichen tundra caribou bog cranberry. Walk on the marked boards.",
-    "Marble quarry chisel dust slab polish. Wet the blade while cutting.",
-    "Nectar hummingbird fuchsia feeder syrup. Rinse the feeder twice a week.",
-    "Obsidian arrowhead flake knapping flint core. Wear eye protection.",
-    "Pumice soapstone carving rasp sandpaper grit. Work from coarse to fine.",
-    "Quartz wristwatch gear escapement mainspring jewel. Demagnetise the movement.",
-    "Rhubarb crumble custard oat topping dessert. Cool the dish before serving.",
-    "Saffron risotto broth parmesan rind. Toast the grains in butter.",
-    "Thimble quilt batting calico patch binding. Press each seam flat.",
-    "Ukulele fret nylon strum island song. Tune to reentrant pitch.",
-    "Terrarium pebble mist spray tropical fern. Drain excess moisture.",
-    "Walnut chessboard maple square. Oil the wood lightly.",
-    "Xylophone mallet rosewood bar resonator tube. Store the bars flat.",
-    "Yacht keel rudder winch mainsail. Reef early when the wind rises.",
-    "Zephyr kite string tail spool meadow breeze. Launch into a steady wind.",
-    "Apricot jam pectin jar paraffin seal. Skim the foam while boiling.",
-    "Bamboo flute membrane blowhole fingerhole melody. Oil the bore monthly.",
-    "Cobalt pigment glaze porcelain shelf cone. Fire slowly through the soak.",
-    "Monsoon umbrella gutter puddle raincoat. Clear the downpipe in autumn.",
-    "Egret marsh reed heron rookery mudflat. Keep to the hide path.",
-    "Fjord foghorn quay bollard customs. Tie off before the swell arrives.",
-]
-
-
-def clip_note(text: str, length: str) -> str:
-    sentences = [s.strip() for s in text.split(".") if s.strip()]
-    if length == "short":
-        return sentences[0] + "."
-    if length == "medium":
-        return ". ".join(sentences) + "."
-    extra = sentences + [sentences[-1] + " once more"]
-    return ". ".join(extra) + "."
-
-
-def controlled(structure: str, length: str) -> list[Note]:
-    notes = []
-    n = 32
-    for i in range(n):
-        if structure == "connected":
-            kind = "soft"
-        elif structure == "scattered":
-            kind = "scatter"
-        else:
-            kind = "soft" if i < 24 else "scatter"
-        size = length if length != "mixedlen" else ("short", "medium", "long")[i % 3]
-        if kind == "soft":
-            if size == "short":
-                text = SOFT_SUB[i].split(".")[0] + ". The server records the request."
-            elif size == "medium":
-                text = SOFT_SUB[i] + " " + FIELD_LINES[i % 4]
-            else:
-                text = SOFT_SUB[i] + " " + " ".join(FIELD_LINES)
-        else:
-            text = clip_note(SCATTER_NOTES[i], size)
-        notes.append(Note(f"{kind}{i}.md", text))
-    return notes
 
 
 class WordRules(unittest.TestCase):
@@ -217,84 +60,47 @@ class WordRules(unittest.TestCase):
         self.assertEqual(search(notes, "it"), [])
         self.assertEqual([h.path for h in search(notes, "IT")], ["it.md"])
 
-
-class Statistics(unittest.TestCase):
-    def test_connected_notes_steer_specific_scattered_steer_general(self):
-        connected = analyse(notes_from(SOFTWARE, "s"))
-        field = analyse(field_notes())
-        scattered = analyse(notes_from(SCATTERED, "c"))
-        self.assertTrue(all(e["steer"] == "specific" for e in connected["by_path"].values()))
-        self.assertTrue(all(e["steer"] == "specific" for e in field["by_path"].values()))
-        self.assertTrue(all(e["steer"] == "general" for e in scattered["by_path"].values()))
-
-    def test_mixed_folder_is_judged_per_note(self):
-        mixed = notes_from(SOFTWARE, "s") + notes_from(SCATTERED, "c")
-        profile = analyse(mixed)["by_path"]
-        self.assertEqual(profile["s0.md"]["steer"], "specific")
-        self.assertEqual(profile["c0.md"]["steer"], "general")
-        field_mixed = analyse(field_notes() + notes_from(SCATTERED, "c"))["by_path"]
-        self.assertEqual(field_mixed["f0.md"]["steer"], "specific")
-        self.assertEqual(field_mixed["c0.md"]["steer"], "general")
-
-    def test_distinctive_terms_prefer_rare_words(self):
-        profile = analyse(notes_from(SOFTWARE, "s"))
-        terms = profile["by_path"]["s0.md"]["terms"]
-        self.assertTrue({"cache", "stale", "ttl", "invalidate"} & set(terms))
-        self.assertNotIn("software", terms)
-
-    def test_shared_words_see_a_topic_that_tfidf_drops(self):
-        profile = analyse(notes_from(SOFTWARE, "s"))
-        self.assertGreaterEqual(profile["by_path"]["s0.md"]["shared"], 3.0)
-
-    def test_same_topic_structure_keeps_steer_across_lengths(self):
-        for length in ("short", "medium", "long", "mixedlen"):
-            connected = analyse(controlled("connected", length))["by_path"]
-            scattered = analyse(controlled("scattered", length))["by_path"]
-            mixed = analyse(controlled("mixed", length))["by_path"]
-            self.assertTrue(all(e["steer"] == "specific" for e in connected.values()), length)
-            self.assertTrue(all(e["steer"] == "general" for e in scattered.values()), length)
-            self.assertTrue(all(mixed[f"soft{i}.md"]["steer"] == "specific" for i in range(24)), length)
-            self.assertTrue(all(mixed[f"scatter{i}.md"]["steer"] == "general" for i in range(24, 32)), length)
-
-    def test_generic_words_are_not_sent_as_distinctive_terms(self):
-        notes = [
-            Note("a.md", "Cache the answer. Look through the other notes too."),
-            Note("b.md", "Queue the job. Look through the other notes too."),
-        ]
-        terms = analyse(notes)["by_path"]["a.md"]["terms"]
-        self.assertFalse({"too", "other", "through"} & set(terms))
-
-    def test_empty_single_short_and_identical(self):
-        self.assertEqual(analyse([])["notes"], 0)
-        self.assertEqual(report([]), "0 notes")
-        one = analyse([Note("only.md", "Cache invalidation keeps stored answers honest.")])
-        self.assertEqual(one["by_path"]["only.md"]["steer"], "general")
-        short = analyse(
-            [Note("a.md", "Hi."), Note("b.md", "Cache invalidation keeps stored answers honest.")]
-        )
-        self.assertEqual(short["by_path"]["a.md"]["steer"], "general")
-        twins = analyse([Note("a.md", SOFTWARE[0]), Note("b.md", SOFTWARE[0])])
-        self.assertEqual(twins["by_path"]["a.md"]["steer"], "specific")
-        self.assertEqual(twins["by_path"]["a.md"]["shared"], len(set(words(SOFTWARE[0]))))
-
-    def test_masked_secrets_are_absent_from_terms(self):
-        secret = "sk-" + "b" * 20
-        note = Note("k.md", f"Rotate the api token {secret} before Friday.")
-        other = Note("o.md", "Unrelated cooking notes about bread.")
-        terms = analyse([note, other])["by_path"]["k.md"]["terms"]
-        self.assertNotIn(secret, terms)
-        self.assertFalse(any(secret in t for t in terms))
-
     def test_non_english_keeps_local_grammar_words(self):
-        # The grammar list is English, so French articles stay in the counts.
         self.assertIn("les", words("Les caches et les files"))
 
-    def test_report_explains_steer(self):
-        text = report(notes_from(SOFTWARE, "s"), "s0.md")
-        self.assertIn("specific", text)
-        self.assertIn("nearest notes share", text)
-        self.assertIn("content words", text)
-        self.assertIn("s0.md", text)
+
+class Neighbours(unittest.TestCase):
+    def test_related_notes_rank_ahead_of_unrelated_ones(self):
+        profile = analyse(CACHE + OTHER)["by_path"]
+        near = [row["path"] for row in profile["cache.md"]["neighbours"]]
+        self.assertTrue(near)
+        self.assertEqual(near[0] in {"ttl.md", "invalidate.md"}, True)
+        self.assertNotIn("bread.md", near[:2])
+
+    def test_long_note_does_not_win_only_by_length(self):
+        short = Note("short.md", "# Cache\nA cache stores a saved answer until the ttl expires.")
+        related = Note("related.md", "# Stale cache\nA stale cache answer is wrong after the source changes.")
+        long = Note(
+            "long.md",
+            "# Harbour\n" + "The ferry timetable lists the harbour quay and the evening sailing. " * 40,
+        )
+        near = [row["path"] for row in analyse([short, related, long])["by_path"]["short.md"]["neighbours"]]
+        self.assertEqual(near[0], "related.md")
+
+    def test_empty_and_single_note(self):
+        self.assertEqual(analyse([])["notes"], 0)
+        self.assertEqual(report([]), "0 notes")
+        one = analyse([Note("only.md", "# Only\nCache invalidation keeps stored answers honest.")])
+        self.assertEqual(one["by_path"]["only.md"]["neighbours"], [])
+
+    def test_titles_come_from_headings_and_secrets_are_masked(self):
+        secret = "sk-" + "b" * 20
+        note = Note("k.md", f"# Token {secret}\nRotate the api token before Friday.")
+        other = Note("o.md", "# Bread\nSourdough starter and flour.")
+        entry = analyse([note, other])["by_path"]["k.md"]
+        self.assertNotIn(secret, entry["title"])
+        self.assertIn("[redacted]", entry["title"])
+
+    def test_report_lists_neighbours(self):
+        text = report(CACHE, "cache.md")
+        self.assertIn("cache.md", text)
+        self.assertIn("Caching", text)
+        self.assertIn("ttl.md", text)
 
 
 class TagPrompt(unittest.TestCase):
@@ -309,10 +115,18 @@ class TagPrompt(unittest.TestCase):
         self.notes = Path(temp.name) / "notes"
         self.notes.mkdir()
         self.index = Path(temp.name) / "index.json"
+        topics = [
+            "cache ttl stale answer",
+            "queue worker retry job",
+            "git branch commit merge",
+        ]
         for i, name in enumerate("abcdefghijkl"):
-            (self.notes / f"{name}.md").write_text(f"# Note {i}\n")
-        env = {"DEEPSEEK_API_KEY": "test", "COACH_DEEPSEEK_API_KEY_HEADER": "Authorization",
-               "COACH_DEEPSEEK_BASE_URL": f"http://127.0.0.1:{server.server_port}"}
+            (self.notes / f"{name}.md").write_text(f"# Note {i}\n{topics[i % 3]} item{i}.\n")
+        env = {
+            "DEEPSEEK_API_KEY": "test",
+            "COACH_DEEPSEEK_API_KEY_HEADER": "Authorization",
+            "COACH_DEEPSEEK_BASE_URL": f"http://127.0.0.1:{server.server_port}",
+        }
         patch = mock.patch.dict(os.environ, env)
         patch.start()
         self.addCleanup(patch.stop)
@@ -323,31 +137,48 @@ class TagPrompt(unittest.TestCase):
             code = main(["--index", str(self.index), *args])
         return code, out.getvalue()
 
-    def test_prompt_carries_steer_and_terms(self):
-        for path in self.notes.glob("*.md"):
-            path.write_text(SOFTWARE[0] if path.name < "g.md" else SCATTERED[0])
+    def payload(self, request):
+        return json.loads(request[1]["messages"][1]["content"].split("NOTES:\n", 1)[1])
+
+    def test_prompt_carries_neighbours_and_first_run_has_no_tags(self):
         self.assertEqual(self.run_cli("tag", str(self.notes))[0], 0)
-        payload = json.loads(FakeDeepSeek.requests[0][1]["messages"][1]["content"].split("NOTES:\n", 1)[1])
-        self.assertTrue(all("steer" in row and "terms" in row for row in payload))
+        first = self.payload(FakeDeepSeek.requests[0])
+        self.assertTrue(all("neighbours" in row and "title" in row for row in first))
+        self.assertTrue(all(near["tags"] == [] for row in first for near in row["neighbours"]))
+        later = self.payload(FakeDeepSeek.requests[1])
+        self.assertTrue(any(near["tags"] for row in later for near in row["neighbours"]))
         system = FakeDeepSeek.requests[0][1]["messages"][0]["content"]
-        self.assertIn("specific", system)
-        self.assertIn("general", system)
+        self.assertIn("NEIGHBOURS", system)
+        self.assertIn("separate this note", system)
+
+    def test_neighbour_titles_and_tags_are_masked(self):
+        secret = "sk-" + "c" * 20
+        (self.notes / "a.md").write_text(f"# Secret {secret}\nCache answers.\n")
+        self.run_cli("tag", str(self.notes))
+        # Force a second tag of b.md so a.md can appear as a neighbour with a stored tag.
+        saved = json.loads(self.index.read_text())
+        saved["notes"]["a.md"]["tags"] = [secret]
+        self.index.write_text(json.dumps(saved))
+        (self.notes / "b.md").write_text("# Cache\nChanged cache note.\n")
+        self.run_cli("tag", str(self.notes))
+        sent = FakeDeepSeek.requests[-1][1]["messages"][1]["content"]
+        self.assertNotIn(secret, sent)
 
     def test_editing_one_note_does_not_resend_the_others(self):
         self.run_cli("tag", str(self.notes))
         sent_before = len(FakeDeepSeek.requests)
-        (self.notes / "b.md").write_text(SOFTWARE[1])
+        (self.notes / "b.md").write_text("# Changed\nQueue workers and retries.\n")
         self.run_cli("tag", str(self.notes))
         self.assertEqual(len(FakeDeepSeek.requests), sent_before + 1)
         sent = FakeDeepSeek.requests[-1][1]["messages"][1]["content"]
         self.assertIn("b.md", sent)
-        self.assertNotIn("a.md", sent)
+        self.assertNotIn('"path": "a.md"', sent)
 
     def test_stats_command_needs_no_key(self):
         code, out = self.run_cli("stats", str(self.notes))
         self.assertEqual(code, 0)
         self.assertIn("notes", out)
-        self.assertIn("steer", out)
+        self.assertIn("closest", out)
 
 
 class StatsCli(unittest.TestCase):
