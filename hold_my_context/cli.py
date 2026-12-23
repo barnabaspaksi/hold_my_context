@@ -9,6 +9,7 @@ from hold_my_context.evaluate import compare
 from hold_my_context.llm import DeepSeek, LLMError
 from hold_my_context.notes import read_notes
 from hold_my_context.search import search, tfidf
+from hold_my_context.sqlite_search import sqlite_search
 from hold_my_context.tagger import clean_tag, files_by_tag, load_index, save_index, tag_counts, tag_notes
 
 
@@ -19,7 +20,10 @@ def main(argv: list[str] | None = None) -> int:
     tag = commands.add_parser("tag", help="tag new and changed notes (sends them to DeepSeek)")
     find = commands.add_parser("search", help="search the notes (local)")
     find.add_argument("question")
-    find.add_argument("--tfidf", action="store_true", help="rank with tf-idf: rare words count more")
+    rank = find.add_mutually_exclusive_group()
+    rank.add_argument("--tfidf", action="store_true", help="rank with tf-idf: rare words count more")
+    rank.add_argument("--sqlite", action="store_true", help="rank with SQLite FTS5 and BM25")
+    find.add_argument("--full", action="store_true", help="with --sqlite, re-read every note")
     find.add_argument("--limit", type=int, default=5)
     check = commands.add_parser("eval", help="compare search with and without tags (local)")
     check.add_argument("--questions", type=Path, default=Path("eval/questions.json"))
@@ -40,7 +44,13 @@ def main(argv: list[str] | None = None) -> int:
                 for name, paths in sorted(files.items(), key=lambda item: (-len(item[1]), item[0])):
                     print(f"{len(paths):>3}  {name}")
             return 0
-        notes = read_notes(args.folder.expanduser())
+        folder = args.folder.expanduser()
+        if args.command == "search" and args.sqlite:
+            if not folder.is_dir():
+                raise ValueError(f"not a folder: {folder}")
+            notes = []
+        else:
+            notes = read_notes(folder)
         if args.command == "tag":
             llm = DeepSeek()
             failed = tag_notes(notes, index, llm, lambda i: save_index(args.index, i))
@@ -53,13 +63,35 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             return 0
         if not index["notes"]:
-            print("No tags yet, run `tag` first. Using plain keyword search.", file=sys.stderr)
+            print("No tags yet, run `tag` first. Searching note text only.", file=sys.stderr)
         if args.command == "search":
-            for hit in (tfidf if args.tfidf else search)(notes, args.question, index, args.limit):
+            if args.full and not args.sqlite:
+                raise ValueError("--full only applies to --sqlite")
+            if args.sqlite:
+                hits = sqlite_search(
+                    None,
+                    args.question,
+                    index,
+                    args.limit,
+                    folder=folder,
+                    home=args.index.expanduser().parent,
+                    full=args.full,
+                )
+            else:
+                hits = (tfidf if args.tfidf else search)(notes, args.question, index, args.limit)
+            for hit in hits:
                 summary = index["notes"].get(hit.path, {}).get("summary", "")
                 print(f"{hit.score:>3}  {hit.path}  {summary}")
         else:
-            print(compare(notes, index, json.loads(args.questions.read_text(encoding="utf-8"))))
+            print(
+                compare(
+                    notes,
+                    index,
+                    json.loads(args.questions.read_text(encoding="utf-8")),
+                    folder=args.folder.expanduser(),
+                    home=args.index.expanduser().parent,
+                )
+            )
         return 0
     except (LLMError, ValueError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
