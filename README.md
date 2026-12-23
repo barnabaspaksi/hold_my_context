@@ -13,14 +13,20 @@ python3 -m hold_my_context tag "$NOTES"                                # sends t
 python3 -m hold_my_context search "why is my data outdated" "$NOTES"   # local
 python3 -m hold_my_context tags                                        # local: all tags
 python3 -m hold_my_context tags caching                                # local: notes with this tag
+python3 -m hold_my_context stats "$NOTES"                              # local: steering, no model
 python3 -m hold_my_context eval "$NOTES"                               # local: compares the ways to search
 python3 -m unittest discover tests                                     # offline
 ```
 
 - `index.json` works both ways: `notes` maps each file to its tags, `tags` maps each tag to its files.
+- Before tagging, local word counts steer each note: similar neighbours get a request for narrower tags,
+  unrelated notes may keep broader ones. `stats` shows the overlap and the distinctive terms.
+- Grammar words are dropped from notes and questions. Two-letter acronyms stay when capitals look
+  deliberate (`HR`, `IT`); lowercase `it` is ignored. The grammar list is English only.
 - `search --tfidf --limit 100` pre-screens with tf-idf: rare words count more, and a tag that every note
   has counts nothing. It still only matches words, so synonyms have to come from the index.
-- Only new and changed notes are sent again. Ten notes go into one request.
+- Only new and changed notes are sent again. Ten notes go into one request. Neighbour statistics can
+  shift after an edit, but unchanged notes keep their tags until the note or the prompt changes.
 - Tags already in use are shown to the model, so it reuses them instead of inventing near-duplicates.
 - Common key formats are masked before sending, but do not rely on that: everything else in the
   folder's `.md` files goes to the provider. `index.json` is gitignored because it describes the notes.

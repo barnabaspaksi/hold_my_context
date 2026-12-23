@@ -12,12 +12,14 @@ from dataclasses import dataclass
 
 from hold_my_context.notes import Note
 
-WORD = re.compile(r"[^\W\d_]\w{2,}")
+WORD = re.compile(r"[^\W\d_]\w+")  # two letters or more, so HR and AI stay visible
 CHUNK_LINES = 40
+# English grammar words only. Other languages keep these tokens in the counts.
 STOP = set(
     "the and for are but not you your with this that from have has had was were what when where which who "
     "why how does did can could should would will may its our out into about than then them they there "
-    "one two some any all only just get got make makes keep same".split()
+    "one two some any all only just get got make makes keep same "
+    "a an as at be by do if in is it of on or so to us we me my no he am".split()
 )
 
 
@@ -27,8 +29,28 @@ class Hit:
     score: float
 
 
+def shouted(line: str) -> bool:
+    """True when a heading or sentence is written entirely in capitals."""
+    letters = [c for c in line if c.isalpha()]
+    return len(WORD.findall(line)) >= 2 and bool(letters) and all(c.isupper() for c in letters)
+
+
 def words(text: str) -> list[str]:
-    return [w.lower() for w in WORD.findall(text)]
+    """Content words: grammar words out, two-letter acronyms kept when the capitals look deliberate.
+
+    HR and AI stay even in lowercase, because they are not grammar words. IT and US stay only when
+    written in capitals in ordinary mixed-case text. Lowercase it and us are dropped. A shouted line
+    such as IT SUPPORT GUIDE does not turn IT or US into terms.
+    """
+    found = []
+    for line in text.splitlines():
+        caps = shouted(line)
+        for raw in WORD.findall(line):
+            acronym = not caps and len(raw) == 2 and raw.isalpha() and raw.isupper()
+            word = raw.lower()
+            if acronym or word not in STOP:
+                found.append(word)
+    return found
 
 
 def score(terms: set[str], found: list[str]) -> int:
@@ -45,13 +67,13 @@ def tfidf(notes: list[Note], question: str, index: dict | None = None, limit: in
 
     So a tag that is too broad (every note is "software") does no harm, it just stops mattering.
     """
-    terms = set(words(question)) - STOP
+    query = set(words(question))
     counts = {n.path: Counter(words(n.text + "\n" + index_text(index, n.path))) for n in notes}
     spread = Counter(word for count in counts.values() for word in count)
     hits = []
     for path, count in counts.items():
         weights = {w: (1 + math.log(n)) * math.log(len(notes) / spread[w]) for w, n in count.items()}
-        total = sum(weights.get(t, 0) * math.log(len(notes) / spread[t]) for t in terms if t in count)
+        total = sum(weights.get(t, 0) * math.log(len(notes) / spread[t]) for t in query if t in count)
         if total:
             hits.append(Hit(path, round(total / math.hypot(*weights.values()), 3)))
     hits.sort(key=lambda h: (-h.score, h.path))
@@ -59,13 +81,13 @@ def tfidf(notes: list[Note], question: str, index: dict | None = None, limit: in
 
 
 def search(notes: list[Note], question: str, index: dict | None = None, limit: int = 5) -> list[Hit]:
-    terms = set(words(question)) - STOP
+    query = set(words(question))
     hits = []
     for note in notes:
         lines = note.text.splitlines()
         chunks = ["\n".join(lines[i : i + CHUNK_LINES]) for i in range(0, len(lines), CHUNK_LINES)]
-        total = max((score(terms, words(chunk)) for chunk in chunks), default=0)
-        total += score(terms, words(index_text(index, note.path)))
+        total = max((score(query, words(chunk)) for chunk in chunks), default=0)
+        total += score(query, words(index_text(index, note.path)))
         if total:
             hits.append(Hit(note.path, total))
     hits.sort(key=lambda h: (-h.score, h.path))
