@@ -24,8 +24,14 @@ CACHE = [
     Note("invalidate.md", "# Cache invalidation\nInvalidate a cache entry when the source data changes."),
 ]
 OTHER = [
-    Note("bread.md", "# Sourdough\nSourdough bread needs a lively starter, flour, water, salt and a cold ferment."),
-    Note("train.md", "# Lisbon train\nThe train to Lisbon leaves at dawn and the tickets are cheaper on Tuesday."),
+    Note(
+        "bread.md",
+        "# Sourdough\nSourdough bread needs a lively starter, flour, water, salt and a cold ferment.",
+    ),
+    Note(
+        "train.md",
+        "# Lisbon train\nThe train to Lisbon leaves at dawn and the tickets are cheaper on Tuesday.",
+    ),
     Note("garden.md", "# Tomato seedlings\nTomato seedlings want warm soil, morning sun and even watering."),
 ]
 
