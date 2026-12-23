@@ -10,7 +10,7 @@ from hold_my_context.corpus import analyse
 from hold_my_context.notes import Note
 
 BATCH = 10  # notes per request; batches run in order so later ones reuse earlier tags
-PROMPT_VERSION = 2  # raise when SYSTEM changes, so every note is tagged again
+PROMPT_VERSION = 3  # raise when SYSTEM or the steering evidence changes, so every note is tagged again
 KNOWN_TAGS = 150  # most used tags shown to the model
 
 SYSTEM = """You tag notes so that a plain keyword search can find them.

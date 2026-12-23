@@ -14,12 +14,17 @@ from hold_my_context.notes import Note
 
 WORD = re.compile(r"[^\W\d_]\w+")  # two letters or more, so HR and AI stay visible
 CHUNK_LINES = 40
-# English grammar words only. Other languages keep these tokens in the counts.
+# English grammar and other generic words. Other languages keep these tokens in the counts.
 STOP = set(
     "the and for are but not you your with this that from have has had was were what when where which who "
     "why how does did can could should would will may its our out into about than then them they there "
     "one two some any all only just get got make makes keep same "
-    "a an as at be by do if in is it of on or so to us we me my no he am".split()
+    "a an as at be by do if in is it of on or so to us we me my no he am "
+    "too other others through also more most such both each few many much own well even still again once "
+    "here while after before over under between without within along across against among during until "
+    "another whether together often always never already almost quite rather however therefore thus yet "
+    "onto upon via per off down up away back around above below despite except inside outside toward "
+    "towards unlike".split()
 )
 
 

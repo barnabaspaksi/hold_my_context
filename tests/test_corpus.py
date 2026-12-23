@@ -77,9 +77,120 @@ def field_notes() -> list[Note]:
     return notes
 
 
+SOFT_SUB = [
+    "Cache the saved answer and expire it when the source becomes stale.",
+    "An index speeds lookups on a large table at the cost of extra writes.",
+    "Put background jobs on a queue so the caller can finish quickly.",
+    "A lock protects shared memory when two threads write the same data.",
+    "Check the login token on each request before reading private rows.",
+    "Package the app in a container so the same image runs on any host.",
+    "A unit test should fail when the function behaviour breaks.",
+    "A trace shows one request as it crosses several services.",
+    "Keep unfinished work on a branch until review is done.",
+    "Objects live on the heap after the function that created them returns.",
+    "A timeout stops waiting when another service is stuck.",
+    "Apply each schema migration once and record that it ran.",
+    "Version a breaking API change and document the error.",
+    "Structured logs are easier to search than a prose line.",
+    "Read configuration at startup and fail if a key is missing.",
+    "Split a module when unrelated changes keep touching the same file.",
+    "Return a cursor so long results can be read page by page.",
+    "Rate limiting stops one client from flooding the service.",
+    "A backup is useful only after restore has been tried.",
+    "Give each process only the rights it needs.",
+    "A feature flag lets a change ship dark and turn on later.",
+    "Profile the hot path before rewriting slow code.",
+    "An idempotent handler can run twice without a double effect.",
+    "A readiness check tells the balancer when to send traffic.",
+    "Size the connection pool for the database, not the thread count.",
+    "Blue green deploy keeps the old version ready to take traffic.",
+    "A circuit breaker stops calling a dependency that keeps failing.",
+    "Hash static file names so caches can keep them for a long time.",
+    "Bound the queue so a slow consumer cannot exhaust memory.",
+    "Review small diffs and ask what happens on failure.",
+    "A major version tells clients that the change is incompatible.",
+    "Alert on user pain and keep the runbook next to the alert.",
+]
+FIELD_LINES = [
+    "The server handles the request and records an error if the client sends bad data.",
+    "Keep the change small so the service stays easy to test.",
+    "A slow dependency should not block the whole request.",
+    "Write enough context to debug the failure later.",
+]
+SCATTER_NOTES = [
+    "Amber violin resin bow horsehair concert hall. Rosin the bow before the recital.",
+    "Basalt cliff tidepool anemone gull lighthouse. Count the nests at dusk.",
+    "Cedar canoe paddle river portage birch. Repair the hull with pitch.",
+    "Damask curtain loom shuttle indigo dye vat. Wind the warp tightly.",
+    "Ember forge anvil tongs bellows horseshoe. Quench the iron in brine.",
+    "Fennel pollen hive smoker honeycomb beeswax. Wear the veil near the frames.",
+    "Garnet necklace clasp jeweller loupe. Polish the setting with rouge.",
+    "Hazel dormouse hedgerow acorn hibernate burrow. Leave the nest undisturbed.",
+    "Ivory piano key felt hammer damper pedalboard. Regulate the action yearly.",
+    "Jasper canyon hoodoo sandstone rim overlook. Stay behind the rail.",
+    "Kelp otter urchin reef diver snorkel. Watch the surge near the rocks.",
+    "Lichen tundra caribou bog cranberry. Walk on the marked boards.",
+    "Marble quarry chisel dust slab polish. Wet the blade while cutting.",
+    "Nectar hummingbird fuchsia feeder syrup. Rinse the feeder twice a week.",
+    "Obsidian arrowhead flake knapping flint core. Wear eye protection.",
+    "Pumice soapstone carving rasp sandpaper grit. Work from coarse to fine.",
+    "Quartz wristwatch gear escapement mainspring jewel. Demagnetise the movement.",
+    "Rhubarb crumble custard oat topping dessert. Cool the dish before serving.",
+    "Saffron risotto broth parmesan rind. Toast the grains in butter.",
+    "Thimble quilt batting calico patch binding. Press each seam flat.",
+    "Ukulele fret nylon strum island song. Tune to reentrant pitch.",
+    "Terrarium pebble mist spray tropical fern. Drain excess moisture.",
+    "Walnut chessboard maple square. Oil the wood lightly.",
+    "Xylophone mallet rosewood bar resonator tube. Store the bars flat.",
+    "Yacht keel rudder winch mainsail. Reef early when the wind rises.",
+    "Zephyr kite string tail spool meadow breeze. Launch into a steady wind.",
+    "Apricot jam pectin jar paraffin seal. Skim the foam while boiling.",
+    "Bamboo flute membrane blowhole fingerhole melody. Oil the bore monthly.",
+    "Cobalt pigment glaze porcelain shelf cone. Fire slowly through the soak.",
+    "Monsoon umbrella gutter puddle raincoat. Clear the downpipe in autumn.",
+    "Egret marsh reed heron rookery mudflat. Keep to the hide path.",
+    "Fjord foghorn quay bollard customs. Tie off before the swell arrives.",
+]
+
+
+def clip_note(text: str, length: str) -> str:
+    sentences = [s.strip() for s in text.split(".") if s.strip()]
+    if length == "short":
+        return sentences[0] + "."
+    if length == "medium":
+        return ". ".join(sentences) + "."
+    extra = sentences + [sentences[-1] + " once more"]
+    return ". ".join(extra) + "."
+
+
+def controlled(structure: str, length: str) -> list[Note]:
+    notes = []
+    n = 32
+    for i in range(n):
+        if structure == "connected":
+            kind = "soft"
+        elif structure == "scattered":
+            kind = "scatter"
+        else:
+            kind = "soft" if i < 24 else "scatter"
+        size = length if length != "mixedlen" else ("short", "medium", "long")[i % 3]
+        if kind == "soft":
+            if size == "short":
+                text = SOFT_SUB[i].split(".")[0] + ". The server records the request."
+            elif size == "medium":
+                text = SOFT_SUB[i] + " " + FIELD_LINES[i % 4]
+            else:
+                text = SOFT_SUB[i] + " " + " ".join(FIELD_LINES)
+        else:
+            text = clip_note(SCATTER_NOTES[i], size)
+        notes.append(Note(f"{kind}{i}.md", text))
+    return notes
+
+
 class WordRules(unittest.TestCase):
     def test_grammar_words_leave_note_counts(self):
         self.assertEqual(words("The cache and the queue"), ["cache", "queue"])
+        self.assertEqual(words("Look through the other notes too"), ["look", "notes"])
 
     def test_two_letter_acronyms_kept_when_capitals_are_deliberate(self):
         self.assertEqual(words("Ask HR about the AI UI"), ["ask", "hr", "ai", "ui"])
@@ -131,9 +242,27 @@ class Statistics(unittest.TestCase):
         self.assertTrue({"cache", "stale", "ttl", "invalidate"} & set(terms))
         self.assertNotIn("software", terms)
 
-    def test_plain_overlap_sees_shared_topic_that_tfidf_drops(self):
+    def test_shared_words_see_a_topic_that_tfidf_drops(self):
         profile = analyse(notes_from(SOFTWARE, "s"))
-        self.assertGreater(profile["by_path"]["s0.md"]["overlap"], 0.25)
+        self.assertGreaterEqual(profile["by_path"]["s0.md"]["shared"], 3.0)
+
+    def test_same_topic_structure_keeps_steer_across_lengths(self):
+        for length in ("short", "medium", "long", "mixedlen"):
+            connected = analyse(controlled("connected", length))["by_path"]
+            scattered = analyse(controlled("scattered", length))["by_path"]
+            mixed = analyse(controlled("mixed", length))["by_path"]
+            self.assertTrue(all(e["steer"] == "specific" for e in connected.values()), length)
+            self.assertTrue(all(e["steer"] == "general" for e in scattered.values()), length)
+            self.assertTrue(all(mixed[f"soft{i}.md"]["steer"] == "specific" for i in range(24)), length)
+            self.assertTrue(all(mixed[f"scatter{i}.md"]["steer"] == "general" for i in range(24, 32)), length)
+
+    def test_generic_words_are_not_sent_as_distinctive_terms(self):
+        notes = [
+            Note("a.md", "Cache the answer. Look through the other notes too."),
+            Note("b.md", "Queue the job. Look through the other notes too."),
+        ]
+        terms = analyse(notes)["by_path"]["a.md"]["terms"]
+        self.assertFalse({"too", "other", "through"} & set(terms))
 
     def test_empty_single_short_and_identical(self):
         self.assertEqual(analyse([])["notes"], 0)
@@ -146,7 +275,7 @@ class Statistics(unittest.TestCase):
         self.assertEqual(short["by_path"]["a.md"]["steer"], "general")
         twins = analyse([Note("a.md", SOFTWARE[0]), Note("b.md", SOFTWARE[0])])
         self.assertEqual(twins["by_path"]["a.md"]["steer"], "specific")
-        self.assertEqual(twins["by_path"]["a.md"]["overlap"], 1.0)
+        self.assertEqual(twins["by_path"]["a.md"]["shared"], len(set(words(SOFTWARE[0]))))
 
     def test_masked_secrets_are_absent_from_terms(self):
         secret = "sk-" + "b" * 20
@@ -164,6 +293,7 @@ class Statistics(unittest.TestCase):
         text = report(notes_from(SOFTWARE, "s"), "s0.md")
         self.assertIn("specific", text)
         self.assertIn("nearest notes share", text)
+        self.assertIn("content words", text)
         self.assertIn("s0.md", text)
 
 
