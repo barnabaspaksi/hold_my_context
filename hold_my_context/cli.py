@@ -9,6 +9,7 @@ from hold_my_context.evaluate import compare
 from hold_my_context.llm import DeepSeek, LLMError
 from hold_my_context.notes import read_notes
 from hold_my_context.search import search, tfidf
+from hold_my_context.sqlite_search import sqlite_search
 from hold_my_context.tagger import clean_tag, files_by_tag, load_index, save_index, tag_counts, tag_notes
 
 
@@ -19,7 +20,9 @@ def main(argv: list[str] | None = None) -> int:
     tag = commands.add_parser("tag", help="tag new and changed notes (sends them to DeepSeek)")
     find = commands.add_parser("search", help="search the notes (local)")
     find.add_argument("question")
-    find.add_argument("--tfidf", action="store_true", help="rank with tf-idf: rare words count more")
+    rank = find.add_mutually_exclusive_group()
+    rank.add_argument("--tfidf", action="store_true", help="rank with tf-idf: rare words count more")
+    rank.add_argument("--sqlite", action="store_true", help="rank with SQLite FTS5 and BM25")
     find.add_argument("--limit", type=int, default=5)
     check = commands.add_parser("eval", help="compare search with and without tags (local)")
     check.add_argument("--questions", type=Path, default=Path("eval/questions.json"))
@@ -53,13 +56,28 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             return 0
         if not index["notes"]:
-            print("No tags yet, run `tag` first. Using plain keyword search.", file=sys.stderr)
+            print("No tags yet, run `tag` first. Searching note text only.", file=sys.stderr)
         if args.command == "search":
-            for hit in (tfidf if args.tfidf else search)(notes, args.question, index, args.limit):
+            folder = args.folder.expanduser()
+            if args.sqlite:
+                hits = sqlite_search(
+                    notes, args.question, index, args.limit, folder=folder, home=args.index.expanduser().parent
+                )
+            else:
+                hits = (tfidf if args.tfidf else search)(notes, args.question, index, args.limit)
+            for hit in hits:
                 summary = index["notes"].get(hit.path, {}).get("summary", "")
                 print(f"{hit.score:>3}  {hit.path}  {summary}")
         else:
-            print(compare(notes, index, json.loads(args.questions.read_text(encoding="utf-8"))))
+            print(
+                compare(
+                    notes,
+                    index,
+                    json.loads(args.questions.read_text(encoding="utf-8")),
+                    folder=args.folder.expanduser(),
+                    home=args.index.expanduser().parent,
+                )
+            )
         return 0
     except (LLMError, ValueError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
