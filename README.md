@@ -13,9 +13,12 @@ python3 -m hold_my_context tag "$NOTES"                                # sends t
 python3 -m hold_my_context search "why is my data outdated" "$NOTES"   # local
 python3 -m hold_my_context search --sqlite "why is my data outdated" "$NOTES"
 python3 -m hold_my_context search --sqlite --full "why is my data outdated" "$NOTES"
+python3 -m hold_my_context map "$NOTES"                                 # local: title map and size
+python3 -m hold_my_context search --map "why is my data outdated" "$NOTES"  # one DeepSeek call
 python3 -m hold_my_context tags                                        # local: all tags
 python3 -m hold_my_context tags caching                                # local: notes with this tag
 python3 -m hold_my_context eval "$NOTES"                               # local: compares the ways to search
+python3 -m hold_my_context eval --map "$NOTES"                         # adds map search, one call per question
 python3 -m unittest discover tests                                     # offline
 ```
 
@@ -26,6 +29,12 @@ python3 -m unittest discover tests                                     # offline
   look new or changed; `--full` re-reads every note. The index lives in `.hold_my_context/` next to
   `index.json` and is gitignored because it stores note text. Each notes folder has its own database.
   Delete that directory to rebuild.
+- `map` prints one short line per note: path, title, and tags when `index.json` has them. `search --map`
+  sends that map and the question to DeepSeek, then merges the model's picks with SQLite hits by
+  reciprocal rank (a note scores `1/(60+rank)` in each list). Titles, tags, paths and the question are
+  masked with the same key patterns as note text. Note bodies are not sent. Above 1,000 notes the
+  model is not called and SQLite is used alone; the map command still lists every note. If the call
+  fails or no key is set, search says so and falls back to SQLite. Other search flags stay local.
 - Only new and changed notes are sent again. Ten notes go into one request.
 - Tags already in use are shown to the model, so it reuses them instead of inventing near-duplicates.
 - Common key formats are masked before sending, but do not rely on that: everything else in the
@@ -33,4 +42,10 @@ python3 -m unittest discover tests                                     # offline
 - `eval/questions.json` was written before any tags existed. The questions are for the demo vault, and
   most deliberately avoid the note's own wording, so plain search looks worse here than in normal use.
 
-Not built yet: compacting context, and letting the model pick notes from the summaries.
+DeepSeek caches repeated prompt prefixes on a best-effort basis
+([context caching](https://api-docs.deepseek.com/guides/kv_cache/)). The map prompt keeps the
+instructions and the map first and the question last, so a later question on the same map can share
+that prefix. Cache hits are not guaranteed.
+
+Not built yet: compacting context, answer generation, and a two-step map that sends tags first and
+titles second when a collection is too large for one map.
