@@ -5,6 +5,7 @@ import json
 import sys
 from pathlib import Path
 
+from hold_my_context.corpus import report
 from hold_my_context.evaluate import compare
 from hold_my_context.llm import DeepSeek, LLMError
 from hold_my_context.notes import read_notes
@@ -25,6 +26,9 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--questions", type=Path, default=Path("eval/questions.json"))
     show = commands.add_parser("tags", help="list all tags, or the notes that have one tag (local)")
     show.add_argument("name", nargs="?")
+    stats = commands.add_parser("stats", help="show closest notes for tagging (local)")
+    stats.add_argument("folder", type=Path)
+    stats.add_argument("note", nargs="?")
     for command in (tag, find, check):
         command.add_argument("folder", type=Path)
     args = parser.parse_args(argv)
@@ -41,6 +45,9 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{len(paths):>3}  {name}")
             return 0
         notes = read_notes(args.folder.expanduser())
+        if args.command == "stats":
+            print(report(notes, args.note))
+            return 0
         if args.command == "tag":
             llm = DeepSeek()
             failed = tag_notes(notes, index, llm, lambda i: save_index(args.index, i))
