@@ -8,7 +8,7 @@ different words than the question. No embeddings, no vector database, no depende
 
 ```bash
 cp .env.example .env      # then set DEEPSEEK_API_KEY
-NOTES=../hold-my-horses/src/coach/demo/vault
+NOTES=eval/vault          # 100 demo notes, or any folder with .md files
 python3 -m hold_my_context tag "$NOTES"                                # sends the notes to DeepSeek
 python3 -m hold_my_context search "why is my data outdated" "$NOTES"   # local
 python3 -m hold_my_context search --sqlite "why is my data outdated" "$NOTES"
@@ -30,7 +30,8 @@ python3 -m unittest discover tests                                     # offline
 - Tags already in use are shown to the model, so it reuses them instead of inventing near-duplicates.
 - Common key formats are masked before sending, but do not rely on that: everything else in the
   folder's `.md` files goes to the provider. `index.json` is gitignored because it describes the notes.
-- `eval/questions.json` was written before any tags existed. The questions are for the demo vault, and
-  most deliberately avoid the note's own wording, so plain search looks worse here than in normal use.
+- `eval/questions.json` was written before any tags existed. The questions are about the notes
+  in `eval/vault` (copied from hold-my-horses, `src/coach/demo/vault`), and `expect` lists the notes that
+  search should find. Most deliberately avoid the note's own wording, so plain search looks worse here than in normal use.
 
 Not built yet: compacting context, and letting the model pick notes from the summaries.
