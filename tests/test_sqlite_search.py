@@ -235,7 +235,7 @@ class SqliteSearch(unittest.TestCase):
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
             code = main(["--index", str(self.root / "index.json"), "search", "--full", "cache", str(self.folder)])
         self.assertEqual(code, 1)
-        self.assertIn("--full only applies to --sqlite", buf.getvalue())
+        self.assertIn("--full only applies to --sqlite or --map", buf.getvalue())
 
 
 if __name__ == "__main__":
