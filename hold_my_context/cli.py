@@ -7,6 +7,7 @@ from pathlib import Path
 
 from hold_my_context.evaluate import compare
 from hold_my_context.llm import DeepSeek, LLMError
+from hold_my_context.map_search import map_report, map_search
 from hold_my_context.notes import read_notes
 from hold_my_context.search import search, tfidf
 from hold_my_context.sqlite_search import sqlite_search
@@ -18,18 +19,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--index", type=Path, default=Path("index.json"), help="index file")
     commands = parser.add_subparsers(dest="command", required=True)
     tag = commands.add_parser("tag", help="tag new and changed notes (sends them to DeepSeek)")
-    find = commands.add_parser("search", help="search the notes (local)")
+    find = commands.add_parser("search", help="search the notes (local, except --map)")
     find.add_argument("question")
     rank = find.add_mutually_exclusive_group()
     rank.add_argument("--tfidf", action="store_true", help="rank with tf-idf: rare words count more")
     rank.add_argument("--sqlite", action="store_true", help="rank with SQLite FTS5 and BM25")
-    find.add_argument("--full", action="store_true", help="with --sqlite, re-read every note")
+    rank.add_argument(
+        "--map",
+        action="store_true",
+        help="pick from a title map with one model call, then merge with SQLite",
+    )
+    find.add_argument("--full", action="store_true", help="with --sqlite or --map, re-read every note")
     find.add_argument("--limit", type=int, default=5)
-    check = commands.add_parser("eval", help="compare search with and without tags (local)")
+    check = commands.add_parser("eval", help="compare search with and without tags (local, except --map)")
     check.add_argument("--questions", type=Path, default=Path("eval/questions.json"))
+    check.add_argument(
+        "--map",
+        action="store_true",
+        help="also score note-map search (one model call per question)",
+    )
     show = commands.add_parser("tags", help="list all tags, or the notes that have one tag (local)")
     show.add_argument("name", nargs="?")
-    for command in (tag, find, check):
+    atlas = commands.add_parser("map", help="print the note map and its approximate size (local)")
+    for command in (tag, find, check, atlas):
         command.add_argument("folder", type=Path)
     args = parser.parse_args(argv)
 
@@ -51,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
             notes = []
         else:
             notes = read_notes(folder)
+        if args.command == "map":
+            print(map_report(notes, index))
+            return 0
         if args.command == "tag":
             llm = DeepSeek()
             failed = tag_notes(notes, index, llm, lambda i: save_index(args.index, i))
@@ -62,12 +77,25 @@ def main(argv: list[str] | None = None) -> int:
                 print("not tagged: " + ", ".join(failed), file=sys.stderr)
                 return 1
             return 0
-        if not index["notes"]:
+        if not index["notes"] and not (args.command == "search" and args.map):
             print("No tags yet, run `tag` first. Searching note text only.", file=sys.stderr)
         if args.command == "search":
-            if args.full and not args.sqlite:
-                raise ValueError("--full only applies to --sqlite")
-            if args.sqlite:
+            if args.full and not (args.sqlite or args.map):
+                raise ValueError("--full only applies to --sqlite or --map")
+            if args.map:
+                result = map_search(
+                    notes,
+                    args.question,
+                    index,
+                    args.limit,
+                    folder=folder,
+                    home=args.index.expanduser().parent,
+                    full=args.full,
+                )
+                hits = result.hits
+                if result.used_model:
+                    print(f"tokens: {result.tokens_in} in, {result.tokens_out} out", file=sys.stderr)
+            elif args.sqlite:
                 hits = sqlite_search(
                     None,
                     args.question,
@@ -90,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
                     json.loads(args.questions.read_text(encoding="utf-8")),
                     folder=args.folder.expanduser(),
                     home=args.index.expanduser().parent,
+                    use_map=args.map,
                 )
             )
         return 0
