@@ -17,12 +17,19 @@ python3 -m hold_my_context map "$NOTES"                                 # local:
 python3 -m hold_my_context search --map "why is my data outdated" "$NOTES"  # one DeepSeek call
 python3 -m hold_my_context tags                                        # local: all tags
 python3 -m hold_my_context tags caching                                # local: notes with this tag
+python3 -m hold_my_context stats "$NOTES"                              # local: closest notes, no model
 python3 -m hold_my_context eval "$NOTES"                               # local: compares the ways to search
 python3 -m hold_my_context eval --map "$NOTES"                         # adds map search, one call per question
 python3 -m unittest discover tests                                     # offline
 ```
 
 - `index.json` works both ways: `notes` maps each file to its tags, `tags` maps each tag to its files.
+- Before tagging, each note is shown its closest notes in the folder, ranked by tf-idf cosine, with
+  those notes' titles and any tags they already have. The model is asked to separate the note from
+  related neighbours, and to use broader tags when the closest notes are not really related.
+  `stats` prints the same neighbour lists. Closest is not a claim that the notes share a topic.
+- Grammar and other generic English words are dropped from notes and questions. Two-letter acronyms stay
+  when capitals look deliberate (`HR`, `IT`); lowercase `it` is ignored. The list is English only.
 - `search --tfidf --limit 100` pre-screens with tf-idf: rare words count more, and a tag that every note
   has counts nothing. It still only matches words, so synonyms have to come from the index.
 - `search --sqlite` ranks with SQLite FTS5 and BM25. It stats the folder and re-reads only notes that
@@ -35,10 +42,13 @@ python3 -m unittest discover tests                                     # offline
   masked with the same key patterns as note text. Note bodies are not sent. Above 1,000 notes the
   model is not called and SQLite is used alone; the map command still lists every note. If the call
   fails or no key is set, search says so and falls back to SQLite. Other search flags stay local.
-- Only new and changed notes are sent again. Ten notes go into one request.
-- Tags already in use are shown to the model, so it reuses them instead of inventing near-duplicates.
-- Common key formats are masked before sending, but do not rely on that: everything else in the
-  folder's `.md` files goes to the provider. `index.json` is gitignored because it describes the notes.
+- Only new and changed notes are sent again. Ten notes go into one request, in path order. A neighbour's
+  tags are included only if that neighbour is already tagged, so later notes see more neighbour tags
+  than earlier ones. Unchanged notes are not sent again when a neighbour or its tags change, so their
+  tags can lag behind the collection.
+- Common key formats are masked in note text, neighbour titles and neighbour tags before sending, but
+  do not rely on that: the rest of those fields goes to the provider. `index.json` is gitignored
+  because it describes the notes.
 - `eval/questions.json` was written before any tags existed. The questions are about the notes
   in `eval/vault` (copied from hold-my-horses, `src/coach/demo/vault`), and `expect` lists the notes that
   search should find. Most deliberately avoid the note's own wording, so plain search looks worse here than in normal use.

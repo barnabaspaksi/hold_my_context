@@ -5,6 +5,7 @@ import json
 import sys
 from pathlib import Path
 
+from hold_my_context.corpus import report
 from hold_my_context.evaluate import compare
 from hold_my_context.llm import DeepSeek, LLMError
 from hold_my_context.map_search import map_report, map_search
@@ -40,6 +41,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     show = commands.add_parser("tags", help="list all tags, or the notes that have one tag (local)")
     show.add_argument("name", nargs="?")
+    stats = commands.add_parser("stats", help="show closest notes for tagging (local)")
+    stats.add_argument("folder", type=Path)
+    stats.add_argument("note", nargs="?")
     atlas = commands.add_parser("map", help="print the note map and its approximate size (local)")
     for command in (tag, find, check, atlas):
         command.add_argument("folder", type=Path)
@@ -63,6 +67,9 @@ def main(argv: list[str] | None = None) -> int:
             notes = []
         else:
             notes = read_notes(folder)
+        if args.command == "stats":
+            print(report(notes, args.note))
+            return 0
         if args.command == "map":
             print(map_report(notes, index))
             return 0

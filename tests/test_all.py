@@ -54,8 +54,13 @@ class EndToEnd(unittest.TestCase):
         self.notes = Path(temp.name) / "notes"
         self.notes.mkdir()
         self.index = Path(temp.name) / "index.json"
+        topics = [
+            "cache ttl stale answer",
+            "queue worker retry job",
+            "git branch commit merge",
+        ]
         for i, name in enumerate("abcdefghijkl"):
-            (self.notes / f"{name}.md").write_text(f"# Note {i}\n")
+            (self.notes / f"{name}.md").write_text(f"# Note {i}\n{topics[i % 3]} item{i}.\n")
         env = {"DEEPSEEK_API_KEY": "test", "COACH_DEEPSEEK_API_KEY_HEADER": "Authorization",
                "COACH_DEEPSEEK_BASE_URL": f"http://127.0.0.1:{server.server_port}"}
         patch = mock.patch.dict(os.environ, env)
@@ -79,7 +84,8 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(len(FakeDeepSeek.requests), 2)
         headers, second = FakeDeepSeek.requests[1]
         self.assertEqual(headers["Authorization"], "Bearer test")
-        self.assertIn("KNOWN TAGS: fake-tag", second["messages"][1]["content"])
+        self.assertIn("fake-tag", second["messages"][1]["content"])
+        self.assertIn("neighbours", second["messages"][1]["content"])
         self.assertEqual({p.name: p.read_text() for p in self.notes.iterdir()}, before)
 
         self.run_cli("tag", str(self.notes))
