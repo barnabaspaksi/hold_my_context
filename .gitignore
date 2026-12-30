@@ -7,3 +7,4 @@ __pycache__/
 !.env.example
 # generated from notes, may be private
 index.json
+.hold_my_context/
